@@ -4,6 +4,7 @@
 #include "CandidateListUIPresenter.h"
 #include "CompositionProcessorEngine.h"
 #include "FocusAnnouncementPolicy.h"
+#include "ThreadFocusDeparturePolicy.h"
 #include <debugapi.h>
 #include <cwchar>
 #include "fmt/xchar.h"
@@ -89,6 +90,26 @@ void CMetasequoiaIME::_AnnounceFocusedInputMode()
                                                             FanyImeCaretStateTrigger::FocusEntered, capsLockEnabled);
 }
 
+bool CMetasequoiaIME::_NoteThreadFocusDeparture()
+{
+    DWORD foregroundProcessId = 0;
+    const HWND foreground = GetForegroundWindow();
+    if (foreground)
+        GetWindowThreadProcessId(foreground, &foregroundProcessId);
+    const bool leftProcess = ForegroundBelongsToAnotherProcess(foregroundProcessId, GetCurrentProcessId());
+    _foregroundLeftProcess = _foregroundLeftProcess || leftProcess;
+    return leftProcess;
+}
+
+void CMetasequoiaIME::_SettleThreadFocusDeparture()
+{
+    if (_foregroundLeftProcess)
+    {
+        _foregroundLeftProcess = false;
+        _EndCompositionBeforeSessionRestart();
+    }
+}
+
 //+---------------------------------------------------------------------------
 //
 // ITfTextLayoutSink::OnSetThreadFocus
@@ -111,6 +132,7 @@ STDAPI CMetasequoiaIME::OnSetThreadFocus()
     {
         PostMessage(_msgWndHandle, WM_ThreadFocus, 0, 0);
     }
+    _SettleThreadFocusDeparture();
     // Some window switches surface only as thread focus, with no document
     // focus callback, so the return itself has to count.
     if (ShouldAnnounceThreadFocusReturn(_threadFocusLostForAnnouncement, _focusLostToWindowsTextInputHost))
@@ -156,22 +178,19 @@ STDAPI CMetasequoiaIME::OnKillThreadFocus()
     // Backspace in whatever context gains focus next (#347).
     _backspaceHoldArmed = false;
     _focusLostToWindowsTextInputHost = false;
-    (void)_CaptureWindowsTextInputHostFocusLoss();
+    if (_CaptureWindowsTextInputHostFocusLoss())
+    {
+        _EndCompositionBeforeSessionRestart();
+    }
     // Some hosts report only thread-focus loss on an application switch.
     // Same-process auxiliary windows and TextInputHost do not end the preview.
-    if (_inlinePreview != InlinePreview::None && _IsComposing() && !_focusLostToWindowsTextInputHost &&
+    const bool leftProcess = _NoteThreadFocusDeparture();
+    if (leftProcess && _inlinePreview != InlinePreview::None && _IsComposing() && !_focusLostToWindowsTextInputHost &&
         !_focus.IsLocalResetPending())
     {
-        DWORD foregroundProcessId = 0;
-        const HWND foreground = GetForegroundWindow();
-        if (foreground)
-            GetWindowThreadProcessId(foreground, &foregroundProcessId);
-        if (foregroundProcessId != 0 && foregroundProcessId != GetCurrentProcessId())
-        {
-            // Queued keys belong to the preview being discarded. Use the
-            // existing local cancellation, without rotating the pipe session.
-            _ResetSessionAfterFailure(DeferredKeyFailureKind::Resync);
-        }
+        // Queued keys belong to the preview being discarded. Use the
+        // existing local cancellation, without rotating the pipe session.
+        _ResetSessionAfterFailure(DeferredKeyFailureKind::Resync);
     }
     _threadFocusLostForAnnouncement = true;
     if (_msgWndHandle && IsWindow(_msgWndHandle))

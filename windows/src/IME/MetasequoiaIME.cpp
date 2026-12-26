@@ -282,6 +282,8 @@ CMetasequoiaIME::CMetasequoiaIME()
     _localResetEditSessionQueued = false;
     _queuedLocalResetToken = 0;
     _localResyncResetToken = 0;
+    _keepTextResetToken = 0;
+    _foregroundLeftProcess = false;
     _focusLostToWindowsTextInputHost = false;
     _focusLossDeferPending = false;
     _focusAnnouncementWindow = nullptr;
@@ -535,7 +537,9 @@ void CMetasequoiaIME::_RequestLocalSessionReset(_In_opt_ ITfContext *preferredCo
         _localResetEditSessionQueued = true;
         _queuedLocalResetToken = resetToken;
         const HRESULT resetRequestHr =
-            _InvokeKeyHandler(resetContext, 0, L'\0', 0, keyState, FANY_IME_NO_REQUEST_ID, {}, resetToken);
+            resetToken == _keepTextResetToken
+                ? _RequestKeepTypedTextEditSession(resetContext, resetToken)
+                : _InvokeKeyHandler(resetContext, 0, L'\0', 0, keyState, FANY_IME_NO_REQUEST_ID, {}, resetToken);
         if (FAILED(resetRequestHr) && _localResetEditSessionQueued && _queuedLocalResetToken == resetToken)
         {
             // The edit session was not accepted and therefore cannot retire
@@ -566,6 +570,23 @@ void CMetasequoiaIME::_RequestLocalSessionReset(_In_opt_ ITfContext *preferredCo
         PostMessage(_msgWndHandle, WM_IpcReconnect, 0, 0);
         _ScheduleDeferredKeyDownDrain();
     }
+}
+
+void CMetasequoiaIME::_EndCompositionBeforeSessionRestart()
+{
+    if (!_IsComposing() || _inlinePreview == InlinePreview::Voice || _IsServerUnavailableFallbackActive() ||
+        _focus.IsLocalResetPending())
+    {
+        return;
+    }
+    const UINT resetToken = BeginNamedpipeLocalSessionReset();
+    if (resetToken == 0)
+    {
+        return;
+    }
+    _localResyncResetToken = resetToken;
+    _keepTextResetToken = resetToken;
+    _RequestLocalSessionReset(nullptr, resetToken);
 }
 
 bool CMetasequoiaIME::_RequestLocalResync()

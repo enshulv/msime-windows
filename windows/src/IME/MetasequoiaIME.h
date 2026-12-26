@@ -251,6 +251,7 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     HRESULT _WriteTextAtSelection(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &text);
     HRESULT _HandleToogleIMEMode(TfEditCookie ec, _In_ ITfContext *pContext);
     void _ClearCreatingWordState();
+    void _HandleKeepTypedTextAndEndComposition(TfEditCookie ec, _In_ ITfContext *pContext);
     HRESULT _HandleOfflineCommit(TfEditCookie ec, _In_ ITfContext *pContext, UINT code, WCHAR wch);
     HRESULT _HandleInsertText(TfEditCookie ec, _In_ ITfContext *pContext, std::wstring_view text,
                               bool requireConfirmedWrite = false, _Out_opt_ bool *written = nullptr);
@@ -514,6 +515,10 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     bool _TakeWorkerCompartmentSwitch(UINT token, _Out_ WorkerCompartmentSwitch &request);
     void _ClearPendingIpcRequests();
     void _RequestLocalSessionReset(_In_opt_ ITfContext *preferredContext, UINT resetToken);
+    void _EndCompositionBeforeSessionRestart();
+    bool _NoteThreadFocusDeparture();
+    void _SettleThreadFocusDeparture();
+    HRESULT _RequestKeepTypedTextEditSession(_In_ ITfContext *pContext, UINT resetToken);
     // Opens the local reset gate without rotating the focus token or closing a
     // pipe. When the gate closes again, HideCandidateWnd clears the Server
     // composition on the same token.
@@ -936,6 +941,8 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     // Reset token opened by _RequestLocalResync; 0 when the pending reset (if
     // any) is a transport or focus reset.
     UINT _localResyncResetToken;
+    UINT _keepTextResetToken;
+    bool _foregroundLeftProcess;
     bool _focusLostToWindowsTextInputHost;
     bool _focusLossDeferPending;
     // Focus window of the last editable document, and whether the last focus

@@ -180,6 +180,7 @@ STDAPI CMetasequoiaIME::OnSetFocus(_In_ ITfDocumentMgr *pDocMgrFocus, _In_ ITfDo
         _ClearSmartPunctuationAction();
         Global::g_connected = true;
         RequireNamedpipeFocusActivation();
+        _EndCompositionBeforeSessionRestart();
         PostMessage(_msgWndHandle, WM_ConnectNamedpipe, 0, 0);
         _focusLostToWindowsTextInputHost = false;
     }
