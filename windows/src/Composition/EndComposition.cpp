@@ -78,6 +78,32 @@ class CEndCompositionEditSession : public CEditSessionBase
     bool _bypassFocusValidation;
 };
 
+class CEndDetachedCompositionEditSession : public CEditSessionBase
+{
+  public:
+    CEndDetachedCompositionEditSession(_In_ CMetasequoiaIME *pTextService, _In_ ITfContext *pContext,
+                                       _In_ ITfComposition *composition, bool removePreview)
+        : CEditSessionBase(pTextService, pContext), _composition(composition), _removePreview(removePreview)
+    {
+        _composition->AddRef();
+    }
+
+    ~CEndDetachedCompositionEditSession() override
+    {
+        _composition->Release();
+    }
+
+    STDMETHODIMP DoEditSession(TfEditCookie ec)
+    {
+        _pTextService->_EndDetachedComposition(ec, _pContext, _composition, _removePreview);
+        return S_OK;
+    }
+
+  private:
+    ITfComposition *_composition;
+    bool _removePreview;
+};
+
 class CKeepTypedTextEditSession : public CEditSessionBase
 {
   public:
@@ -313,6 +339,83 @@ HRESULT CMetasequoiaIME::_EndComposition(_In_opt_ ITfContext *pContext, _In_opt_
     else
     {
         hr = E_OUTOFMEMORY;
+    }
+    return hr;
+}
+
+//+---------------------------------------------------------------------------
+//
+// _DropComposition
+//
+//----------------------------------------------------------------------------
+
+void CMetasequoiaIME::_DropComposition(_In_opt_ ITfContext *pContext)
+{
+    _pComposition->Release();
+    _pComposition = nullptr;
+    _inlinePreview = InlinePreview::None;
+    if (_pContext)
+    {
+        _pContext->Release();
+        _pContext = nullptr;
+    }
+
+    uint64_t nextEpoch = _compositionEpoch.fetch_add(1, std::memory_order_acq_rel) + 1;
+    if (nextEpoch == 0)
+    {
+        _compositionEpoch.fetch_add(1, std::memory_order_acq_rel);
+    }
+
+    // Detach and end the old candidate/session before the COM cleanup calls
+    // below can re-enter and create a presenter for a newer composition.
+    _DeleteCandidateList(FALSE, pContext);
+    _ClearCreatingWordState();
+    if (Global::g_connected)
+    {
+        // EndCandidateUiSession is intentionally idempotent, but a presenter
+        // can exist before its UI session becomes active. Always send one
+        // exact routed clear so the Server cannot retain that composition.
+        SendHideCandidateWndEventToUIProcess();
+    }
+}
+
+void CMetasequoiaIME::_EndDetachedComposition(TfEditCookie ec, _In_ ITfContext *pContext,
+                                              _In_ ITfComposition *pComposition, bool removePreview)
+{
+    if (removePreview)
+    {
+        const HRESULT removeHr = _RemoveDummyCompositionForComposing(ec, pComposition);
+        if (FAILED(removeHr))
+            _DebugCompositionRecovery(L"left-composition-preview", removeHr);
+    }
+    _ClearCompositionDisplayAttributes(ec, pContext, pComposition);
+    const HRESULT endHr = SafeEndComposition(pComposition, ec);
+    if (FAILED(endHr))
+        _DebugCompositionRecovery(L"left-composition-end", endHr);
+}
+
+HRESULT CMetasequoiaIME::_AbandonCompositionLeftByCaret(_In_ ITfContext *pContext)
+{
+    if (_inlinePreview == InlinePreview::Voice)
+    {
+        return _EndComposition(pContext);
+    }
+    ITfComposition *leftComposition = _pComposition;
+    CEndDetachedCompositionEditSession *pEditSession = new (std::nothrow)
+        CEndDetachedCompositionEditSession(this, pContext, leftComposition, _inlinePreview != InlinePreview::None);
+    if (pEditSession == nullptr)
+    {
+        return E_OUTOFMEMORY;
+    }
+    HRESULT editSessionHr = E_FAIL;
+    const HRESULT requestHr =
+        pContext->RequestEditSession(_tfClientId, pEditSession, TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &editSessionHr);
+    pEditSession->Release();
+    const HRESULT hr = FAILED(requestHr) ? requestHr : editSessionHr;
+    if (SUCCEEDED(hr) && _IsCompositionCurrent(leftComposition))
+    {
+        _ForgetChineseAsciiSpacingMemory();
+        _DropComposition(pContext);
     }
     return hr;
 }

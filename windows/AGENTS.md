@@ -129,6 +129,7 @@ session 直接消费；session 自己那次读（`TryReadCommitReplyFromServerPi
   的临时焦点变化使用 suspended/reset 流程。Excel 单元格编辑、浏览器和 Windows Text Input Host
   对焦点的处理不同，修改时都要回归。
 - 重新激活会话（`RequireNamedpipeFocusActivation`）、别的进程或别的线程认领会话，都会让 Server 从空开始：还留着的组字要经 `_EndCompositionBeforeSessionRestart` 原样留字并结束，见[决策记录](../.agents/notes/implemented/input-behavior/end-composition-on-session-restart.md)。
+- 组字中光标被移到组字以外、宿主又没结束组字时（`OnEndEdit`），文字留在原处，打进去的输入状态整个丢弃：经 `_AbandonCompositionLeftByCaret`，编辑会话一被接受就放弃组字所有权并清按键缓冲、候选、已选字和 Server 组合。结束组字的会话可能晚于下一颗键，所以它只碰那一个脱开的组字。宿主自己结束组字（`OnCompositionTerminated`）走同一份收尾 `_DropComposition`。
 - 候选 presenter teardown 时要先隐藏并清除**当前 Server 会话**，同时防止旧 cleanup 消息清掉
   新 composition 的候选；保留现有 session-active 与 async-cleanup 防护。
 - Server 不可用时只能提交 TSF 已确定拥有的本地原始输入。没有候选权威时不要猜测候选文本；空格、数字、

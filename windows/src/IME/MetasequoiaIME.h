@@ -252,6 +252,8 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     HRESULT _WriteTextAtSelection(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &text);
     HRESULT _HandleToogleIMEMode(TfEditCookie ec, _In_ ITfContext *pContext);
     void _ClearCreatingWordState();
+    void _EndDetachedComposition(TfEditCookie ec, _In_ ITfContext *pContext, _In_ ITfComposition *pComposition,
+                                 bool removePreview);
     void _HandleKeepTypedTextAndEndComposition(TfEditCookie ec, _In_ ITfContext *pContext);
     HRESULT _HandleOfflineCommit(TfEditCookie ec, _In_ ITfContext *pContext, UINT code, WCHAR wch);
     HRESULT _HandleInsertText(TfEditCookie ec, _In_ ITfContext *pContext, std::wstring_view text,
@@ -645,6 +647,8 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     void _StartComposition(_In_ ITfContext *pContext);
     HRESULT _EndComposition(_In_opt_ ITfContext *pContext, _In_opt_ ITfComposition *expectedComposition = nullptr,
                             bool bypassFocusValidation = false);
+    void _DropComposition(_In_opt_ ITfContext *pContext);
+    HRESULT _AbandonCompositionLeftByCaret(_In_ ITfContext *pContext);
     BOOL _IsComposing();
     BOOL _IsKeyboardDisabled();
 

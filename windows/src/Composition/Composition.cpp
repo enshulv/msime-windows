@@ -1653,35 +1653,12 @@ STDAPI CMetasequoiaIME::OnCompositionTerminated(TfEditCookie ecWrite, _In_ ITfCo
         _CaptureCompositionStats(ecWrite, terminatedComposition);
     }
 
-    _pComposition->Release();
-    _pComposition = nullptr;
-    _inlinePreview = InlinePreview::None;
-
     ITfContext *ownerContext = _pContext;
     if (ownerContext)
     {
         ownerContext->AddRef();
-        _pContext->Release();
-        _pContext = nullptr;
     }
-
-    uint64_t nextEpoch = _compositionEpoch.fetch_add(1, std::memory_order_acq_rel) + 1;
-    if (nextEpoch == 0)
-    {
-        _compositionEpoch.fetch_add(1, std::memory_order_acq_rel);
-    }
-
-    // Detach and end the old candidate/session before the COM cleanup calls
-    // below can re-enter and create a presenter for a newer composition.
-    _DeleteCandidateList(FALSE, ownerContext);
-    _ClearCreatingWordState();
-    if (Global::g_connected)
-    {
-        // EndCandidateUiSession is intentionally idempotent, but a presenter
-        // can exist before its UI session becomes active. Always send one
-        // exact routed clear so the Server cannot retain that composition.
-        SendHideCandidateWndEventToUIProcess();
-    }
+    _DropComposition(ownerContext);
 
     // Edit only the detached composition's range with the host's write cookie.
     if (discardPreview)

@@ -254,6 +254,16 @@ if(WIN32)
     target_compile_features(test_session_restart_composition PRIVATE cxx_std_17)
     add_test(NAME session_restart_composition COMMAND test_session_restart_composition)
 
+    set(caret_leave_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/Composition/EndComposition.cpp")
+    set(caret_leave_generator "${CMAKE_CURRENT_SOURCE_DIR}/generate_caret_leave_fixture.py")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${caret_leave_source}" "${caret_leave_generator}")
+    execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${caret_leave_generator}" "${caret_leave_source}"
+        "${CMAKE_CURRENT_BINARY_DIR}/caret_leave_source.h" COMMAND_ERROR_IS_FATAL ANY)
+    add_executable(test_caret_leave_composition caret_leave_composition.cpp)
+    target_include_directories(test_caret_leave_composition PRIVATE ../src "${CMAKE_CURRENT_BINARY_DIR}")
+    target_compile_features(test_caret_leave_composition PRIVATE cxx_std_17)
+    add_test(NAME caret_leave_composition COMMAND test_caret_leave_composition)
+
     add_executable(test_temporary_japanese_input temporary_japanese_input.cpp)
     target_include_directories(test_temporary_japanese_input PRIVATE ../src/Header)
     target_compile_features(test_temporary_japanese_input PRIVATE cxx_std_17)
