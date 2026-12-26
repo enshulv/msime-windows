@@ -243,11 +243,14 @@ if(WIN32)
 
     set(session_restart_service_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/IME/MetasequoiaIME.cpp")
     set(session_restart_composition_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/Composition/EndComposition.cpp")
+    set(session_restart_key_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/Key/KeyEventSink_DeferredKeys.cpp")
+    set(session_restart_pipe_source "${CMAKE_CURRENT_SOURCE_DIR}/../src/IPC/Ipc.cpp")
     set(session_restart_generator "${CMAKE_CURRENT_SOURCE_DIR}/generate_session_restart_fixture.py")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-        "${session_restart_service_source}" "${session_restart_composition_source}" "${session_restart_generator}" "${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/fixture_source.py")
+        "${session_restart_service_source}" "${session_restart_composition_source}" "${session_restart_key_source}" "${session_restart_pipe_source}" "${session_restart_generator}" "${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/fixture_source.py")
     execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${session_restart_generator}"
         "${session_restart_service_source}" "${session_restart_composition_source}"
+        "${session_restart_key_source}" "${session_restart_pipe_source}"
         "${CMAKE_CURRENT_BINARY_DIR}/session_restart_source.h" COMMAND_ERROR_IS_FATAL ANY)
     add_executable(test_session_restart_composition session_restart_composition.cpp)
     target_include_directories(test_session_restart_composition PRIVATE ../src "${CMAKE_CURRENT_BINARY_DIR}")

@@ -745,14 +745,14 @@ bool IsNamedpipeThreadFocused()
     return FanyImeFocusActivation::QueryThreadFocus(threadMgr, IsCurrentThreadForegroundInput);
 }
 
-UINT BeginNamedpipeLocalSessionReset()
+UINT BeginNamedpipeLocalSessionReset(LocalResetText text)
 {
     if (!boundFocusSession)
     {
         return 0;
     }
     const UINT token = NextAtomicNonzeroToken(nextLocalSessionResetToken);
-    boundFocusSession->OpenLocalReset(token);
+    boundFocusSession->OpenLocalReset(token, text);
     return token;
 }
 
@@ -790,7 +790,7 @@ void MarkNamedpipeFocusLost()
     ResetNamedpipeReplyState();
 }
 
-void MarkNamedpipeSessionDirty()
+void MarkNamedpipeSessionDirty(LocalResetText text)
 {
     // A transport failure must not manufacture a focus transition. Preserve
     // a real OnKillThreadFocus suspension that is already pending, but leave
@@ -803,7 +803,7 @@ void MarkNamedpipeSessionDirty()
     UINT resetToken = 0;
     if (boundFocusSession && !boundFocusSession->IsLocalResetPending())
     {
-        resetToken = BeginNamedpipeLocalSessionReset();
+        resetToken = BeginNamedpipeLocalSessionReset(text);
         shouldPostReset = resetToken != 0;
     }
     bool resetDelivered = !shouldPostReset;
@@ -826,13 +826,13 @@ void MarkNamedpipeSessionDirty()
     }
 }
 
-bool MarkNamedpipeSessionDirtyForOwner(const void *owner)
+bool MarkNamedpipeSessionDirtyForOwner(const void *owner, LocalResetText text)
 {
     if (!IsNamedpipeFocusStateOwner(owner))
     {
         return false;
     }
-    MarkNamedpipeSessionDirty();
+    MarkNamedpipeSessionDirty(text);
     return true;
 }
 

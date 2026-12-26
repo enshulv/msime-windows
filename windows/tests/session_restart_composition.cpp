@@ -1,5 +1,7 @@
 // A new Server session must not leave a composition behind whose letters the Server no longer has.
 #include "../src/Composition/InlinePreview.h"
+#include "../src/IPC/LocalResetText.h"
+#include "../src/Key/DeferredKeyFailurePolicy.h"
 #include "../src/Key/OfflineCommitPolicy.h"
 #include "../src/Thread/ThreadFocusDeparturePolicy.h"
 #include <cstdint>
@@ -10,8 +12,15 @@ using TfEditCookie = unsigned long;
 using HRESULT = long;
 using UINT = unsigned;
 using BOOL = int;
+using WPARAM = std::uintptr_t;
+using LPARAM = std::intptr_t;
+using HWND = void *;
+using HANDLE = void *;
+using DWORD = unsigned long;
 constexpr BOOL FALSE = 0;
 constexpr BOOL TRUE = 1;
+constexpr HRESULT S_OK = 0;
+constexpr HRESULT S_FALSE = 1;
 #define FAILED(hr) ((hr) < 0)
 
 struct ITfContext
@@ -57,6 +66,10 @@ struct Engine
     {
         return *this;
     }
+    size_t GetVirtualKeyLength() const
+    {
+        return buffer.size();
+    }
     std::wstring ToWString() const
     {
         return buffer;
@@ -66,22 +79,118 @@ struct Engine
 struct FocusState
 {
     bool resetPending = false;
+    UINT resetToken = 0;
+    LocalResetText resetText = LocalResetText::Discard;
     bool IsLocalResetPending() const
     {
         return resetPending;
     }
+    UINT LocalResetToken() const
+    {
+        return resetToken;
+    }
+    bool LocalResetKeepsTypedText() const
+    {
+        return resetText == LocalResetText::Keep;
+    }
+    void DiscardTypedTextOnLocalReset()
+    {
+        resetText = LocalResetText::Discard;
+    }
+    bool CompleteLocalReset(UINT token)
+    {
+        resetPending = resetPending && token != resetToken;
+        return !resetPending;
+    }
 };
 
+enum
+{
+    FUNCTION_NONE,
+    FUNCTION_INPUT,
+    FUNCTION_CANCEL,
+    FUNCTION_CONVERT,
+    FUNCTION_LANGUAGE_SWITCH_MODE,
+};
 struct _KEYSTROKE_STATE
 {
+    int Category = 0;
+    int Function = FUNCTION_NONE;
 };
 constexpr std::uint64_t FANY_IME_NO_REQUEST_ID = 0;
 
+FocusState *boundFocusSession = nullptr;
 UINT nextResetToken = 0;
-UINT BeginNamedpipeLocalSessionReset()
+UINT BeginNamedpipeLocalSessionReset(LocalResetText text)
 {
-    return ++nextResetToken;
+    boundFocusSession->resetPending = true;
+    boundFocusSession->resetText = text;
+    return boundFocusSession->resetToken = ++nextResetToken;
 }
+
+namespace Global
+{
+HWND msgWndHandle = nullptr;
+}
+constexpr unsigned WM_IpcSessionDirty = 1;
+constexpr int IPC_SESSION_DIRTY_RESYNC = 1;
+HANDLE hFromServerPipe = nullptr;
+void RequireNamedpipeFocusActivation()
+{
+}
+void ClosePipeHandleIfValid(HANDLE &)
+{
+}
+void ResetNamedpipeReplyState()
+{
+}
+bool IsNamedpipeFocusStateOwner(const void *)
+{
+    return true;
+}
+bool IsWindow(HWND window)
+{
+    return window != nullptr;
+}
+UINT postedResetToken = 0;
+int PostMessage(HWND, unsigned, WPARAM token, LPARAM)
+{
+    postedResetToken = static_cast<UINT>(token);
+    return 1;
+}
+int SendMessage(HWND, unsigned, WPARAM, LPARAM)
+{
+    return 0;
+}
+DWORD GetWindowThreadProcessId(HWND, DWORD *)
+{
+    return 1;
+}
+DWORD GetCurrentThreadId()
+{
+    return 1;
+}
+template <typename... Args> void DebugTsfIssue47(Args &&...)
+{
+}
+const wchar_t *DeferredKeyFailureKindName(DeferredKeyFailureKind)
+{
+    return L"";
+}
+const wchar_t *DeferredKeyFailureReasonName(DeferredKeyFailureReason)
+{
+    return L"";
+}
+void MarkNamedpipeSessionDirty(LocalResetText text = LocalResetText::Keep);
+bool MarkNamedpipeSessionDirtyForOwner(const void *owner, LocalResetText text);
+
+struct QueuedKey
+{
+    WPARAM wParam = 0;
+    wchar_t translatedWch = 0;
+    _KEYSTROKE_STATE keyState;
+    std::uint64_t focusGeneration = 0;
+};
 
 struct CMetasequoiaIME
 {
@@ -90,10 +199,49 @@ struct CMetasequoiaIME
     InlinePreview _inlinePreview = InlinePreview::None;
     FocusState _focus;
     UINT _localResyncResetToken = 0;
-    UINT _keepTextResetToken = 0;
     Engine engine;
     Engine *_pCompositionProcessorEngine = &engine;
     std::wstring document;
+    HWND _msgWndHandle = &document;
+    bool _serverUnavailableFallbackActive = false;
+    bool _backspaceHoldArmed = false;
+    bool _hasDeferredKeyInFlight = false;
+    std::uint64_t _deferredKeyReplayToken = 0;
+    std::uint64_t _deferredKeyFocusGeneration = 0;
+    QueuedKey _deferredKeyInFlight;
+
+    CMetasequoiaIME()
+    {
+        boundFocusSession = &_focus;
+        Global::msgWndHandle = &document;
+        postedResetToken = 0;
+    }
+    void _ClearDeferredKeyDowns()
+    {
+        _hasDeferredKeyInFlight = false;
+    }
+    void _ArmEmptyDeferredProjection()
+    {
+    }
+    void _TryLeaveServerUnavailableFallback()
+    {
+    }
+    void _CompleteDeferredKeyReplay(std::uint64_t)
+    {
+    }
+    void RunPostedReset()
+    {
+        ITfContext context;
+        _RequestLocalSessionReset(&context, postedResetToken);
+    }
+    void FailKey(int function, DeferredKeyFailureReason reason)
+    {
+        _hasDeferredKeyInFlight = true;
+        _deferredKeyReplayToken = 1;
+        _deferredKeyInFlight.keyState.Function = function;
+        _FailDeferredKey(1, reason);
+        RunPostedReset();
+    }
 
     bool _IsComposing() const
     {
@@ -148,6 +296,9 @@ struct CMetasequoiaIME
         composing = false;
     }
 
+    void _ResetSessionAfterFailure(DeferredKeyFailureKind kind);
+    void _FailDeferredKey(std::uint64_t replayToken, DeferredKeyFailureReason reason);
+    bool _RequestLocalResync();
     bool _EndCompositionBeforeSessionRestart();
     HRESULT _RequestCompositionResetEditSession(ITfContext *pContext, const _KEYSTROKE_STATE &keyState,
                                                 UINT resetToken);
@@ -196,10 +347,40 @@ int main()
     }
     {
         CMetasequoiaIME ime;
+        Type(ime, L"ni'hao");
+        ime._inlinePreview = InlinePreview::Spelling;
+        ime.FailKey(FUNCTION_CONVERT, DeferredKeyFailureReason::DeliveryAmbiguous);
+        Expect(!ime.composing && ime.document == L"ni'hao" && ime.engine.buffer.empty(),
+               "an unanswered commit keeps the typed text and ends the composition");
+    }
+    {
+        CMetasequoiaIME ime;
+        Type(ime, L"");
+        GlobalSettings::style = GlobalSettings::TsfPreeditStyle::Empty;
+        ime._ResetSessionAfterFailure(DeferredKeyFailureKind::Transport);
+        ime.RunPostedReset();
+        Expect(!ime.composing && ime.document == L"nihao", "a broken pipe writes a hidden spelling once");
+    }
+    {
+        CMetasequoiaIME ime;
         Type(ime, L"nihao");
-        ITfContext context;
-        ime._RequestLocalSessionReset(&context, ime._keepTextResetToken + 1);
-        Expect(ime.document.empty(), "a failure reset still cancels");
+        MarkNamedpipeSessionDirty();
+        ime.FailKey(FUNCTION_CANCEL, DeferredKeyFailureReason::TransportBroken);
+        Expect(!ime.composing && ime.document.empty(), "Escape still deletes when the pipe breaks under it");
+    }
+    {
+        CMetasequoiaIME ime;
+        Type(ime, L"nihao");
+        ime.FailKey(FUNCTION_INPUT, DeferredKeyFailureReason::HostEditRejected);
+        Expect(!ime.composing && ime.document.empty(), "a resync still cancels");
+    }
+    {
+        CMetasequoiaIME ime;
+        Type(ime, L"heard");
+        ime._inlinePreview = InlinePreview::Voice;
+        ime._ResetSessionAfterFailure(DeferredKeyFailureKind::Transport);
+        ime.RunPostedReset();
+        Expect(!ime.composing && ime.document.empty(), "a voice preview is still removed");
     }
     for (int left = 0; left < 3; ++left)
     {

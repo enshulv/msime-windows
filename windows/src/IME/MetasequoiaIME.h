@@ -950,7 +950,6 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     // Reset token opened by _RequestLocalResync; 0 when the pending reset (if
     // any) is a transport or focus reset.
     UINT _localResyncResetToken;
-    UINT _keepTextResetToken;
     ThreadFocusDeparture _threadFocusDeparture;
     bool _focusLostToWindowsTextInputHost;
     bool _focusLossDeferPending;

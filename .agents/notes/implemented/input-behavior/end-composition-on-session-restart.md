@@ -24,7 +24,7 @@ Server 只服务最后一个激活或发键的客户端，一个客户端对应�
 
 ## 怎么套用
 
-新增会让 Server 清掉组合的会话切换时，在 `RequireNamedpipeFocusActivation` 旁边调用 `_EndCompositionBeforeSessionRestart`。传输失败走 [按键处理失败时丢键，不回放](no-replay-on-key-failure.md)，不归这条。
+新增会让 Server 清掉组合的会话切换时，在 `RequireNamedpipeFocusActivation` 旁边调用 `_EndCompositionBeforeSessionRestart`。传输失败走 [按键处理失败时丢键，不回放](no-replay-on-key-failure.md)，不归这条；两条留字走同一个编辑会话。
 
 ## 相关
 

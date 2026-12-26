@@ -1287,7 +1287,7 @@ void CMetasequoiaIME::_ResetSessionAfterFailure(DeferredKeyFailureKind kind)
 
     if (kind == DeferredKeyFailureKind::Transport)
     {
-        MarkNamedpipeSessionDirtyForOwner(this);
+        MarkNamedpipeSessionDirtyForOwner(this, LocalResetText::Keep);
     }
     else if (kind == DeferredKeyFailureKind::Resync)
     {
@@ -1377,7 +1377,13 @@ void CMetasequoiaIME::_FailDeferredKey(uint64_t replayToken, DeferredKeyFailureR
     // the host and never sent again. A delivered commit whose reply was lost
     // may already have run on the Server; resending it would pick again from a
     // page the first run may have reordered, so the user chooses again.
+    const bool cancelledByUser = _deferredKeyInFlight.keyState.Function == FUNCTION_CANCEL;
     _ResetSessionAfterFailure(kind);
+    if (cancelledByUser)
+    {
+        // The failed write has already opened a reset that keeps the typed text; Esc asked for it to go.
+        _focus.DiscardTypedTextOnLocalReset();
+    }
 }
 
 void CMetasequoiaIME::_ScheduleDeferredKeyDownDrain()
