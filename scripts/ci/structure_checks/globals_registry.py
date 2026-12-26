@@ -13,12 +13,29 @@ NO_BASELINE = (MUTABLE_GLOBAL,)
 PER_FILE = (PENDING_REMOVAL,)
 
 REGISTRY = "scripts/ci/structure_checks/globals.toml"
-SCOPE = ("server/src/ipc", "server/src/typing", "server/src/global")
-USER_SCOPE = "server/src"
+USERS = {
+    "server/src": ("server/src",),
+    "windows/src": ("windows/src",),
+    "engine": ("engine", "server/src", "windows/src"),
+    "ui": ("ui", "server/src"),
+}
+SCOPE = tuple(USERS)
+NOT_DEFINED_HERE = (
+    "server/src/config/",
+    "engine/voice/platforms/",
+    "engine/voice/third_party/",
+    "engine/ngram/kenlm/",
+    "engine/ngram/octagram/darts.h",
+    "engine/utfcpp/",
+    "engine/googlepinyinime-rev/",
+)
+SKIPPED_DIRECTORIES = {"test", "examples"}
 DESCRIPTIONS = ("file", "what", "owner", "writers")
 
 _NAMESPACE = re.compile(r"\bnamespace\s+([\w:]+)\s*\{")
 _STRING = re.compile(r'"(?:\\.|[^"\\\n])*"')
+_WORD = re.compile(r"\w+")
+_EXTERN = re.compile(r'\bextern\s+(?!")[^;(){}=]*?\b(\w+)\s*(?:\[[^\]]*\]\s*)?;')
 
 _QUESTIONS = (
     "先问三句：能不能当参数、返回值或对象成员（能就别做全局，本身不变的声明为 const / constexpr）；"
@@ -43,7 +60,7 @@ class Definition:
 
 def check(root):
     entries, violations = _registry(read(root, REGISTRY))
-    codes = {path: _STRING.sub('""', read_code(root, path)) for path in code_files(root, USER_SCOPE)}
+    sources = _Sources(root)
     definitions, clashes = _definitions(root)
     violations += clashes
     registered = {(entry.file, entry.name): entry for entry in entries}
@@ -52,15 +69,46 @@ def check(root):
             violations.append(_violation(path, definition.line, name, f"文件级可变全局 {name} 没有登记", _QUESTIONS))
     for key, entry in registered.items():
         if key in definitions:
-            violations += _users(entry, definitions[key].namespace.split("::")[-1], codes)
+            violations += _users(entry, definitions[key].namespace.split("::")[-1], sources)
         else:
             violations.append(_missing(entry, definitions))
     return violations, []
 
 
+class _Sources:
+    def __init__(self, root):
+        self.codes = {path: _STRING.sub('""', read_code(root, path)) for path in _code_files(root, *SCOPE)}
+        self.naming, self.externs = {}, {scope: set() for scope in SCOPE}
+        for path, code in self.codes.items():
+            for word in set(_WORD.findall(code)):
+                self.naming.setdefault(word, []).append(path)
+            self.externs[_scope_of(path)].update(_EXTERN.findall(code))
+
+    def users_of(self, entry):
+        scopes = USERS[_scope_of(entry.file)]
+        exposed = entry.file.endswith(".h") or any(entry.name in self.externs[scope] for scope in scopes)
+        if not exposed:
+            return []
+        return [
+            path for path in self.naming.get(entry.name, ()) if path != entry.file and _scope_of(path) in scopes
+        ]
+
+
+def _scope_of(path):
+    return next(scope for scope in SCOPE if path.startswith(scope + "/"))
+
+
+def _code_files(root, *directories):
+    for path in code_files(root, *directories):
+        if not SKIPPED_DIRECTORIES.intersection(path.split("/")):
+            yield path
+
+
 def _definitions(root):
     definitions, clashes = {}, []
-    for path in code_files(root, *SCOPE):
+    for path in _code_files(root, *SCOPE):
+        if path.startswith(NOT_DEFINED_HERE):
+            continue
         code = read_code(root, path)
         for name, offset in file_scope_variables(code):
             found = Definition(line_of(code, offset), _namespace_at(code, offset))
@@ -132,16 +180,14 @@ def _line_in_registry(text, name):
     return line_of(text, offset) if offset >= 0 else 1
 
 
-def _users(entry, namespace, codes):
+def _users(entry, namespace, sources):
     declaration = re.compile(rf'\bextern\s+(?!")[^;(){{}}=]*?\b{entry.name}\s*(?:\[[^\]]*\]\s*)?;')
-    exposed = entry.file.endswith(".h") or any(declaration.search(code) for code in codes.values())
     found = {}
-    if exposed:
-        for path, code in codes.items():
-            if path != entry.file:
-                offset = _use(declaration.sub(_blank, code), entry.name, namespace, path in entry.users)
-                if offset is not None:
-                    found[path] = line_of(code, offset)
+    for path in sources.users_of(entry):
+        code = sources.codes[path]
+        offset = _use(declaration.sub(_blank, code), entry.name, namespace, path in entry.users)
+        if offset is not None:
+            found[path] = line_of(code, offset)
     for path in sorted(set(found) - entry.users):
         yield _violation(
             path,

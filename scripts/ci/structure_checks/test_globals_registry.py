@@ -1,3 +1,5 @@
+import time
+
 from structure_checks import globals_registry
 from structure_checks.runner import BASELINE
 from structure_checks.sandbox import SandboxTest
@@ -8,6 +10,20 @@ HEADER = "server/src/ipc/ipc.h"
 TYPING = "server/src/typing/session.cpp"
 GLOBALS = "server/src/global/globals.h"
 WINDOW = "server/src/window/ime_windows.cpp"
+TIP = "windows/src/IPC/Ipc.cpp"
+ENGINE = "engine/contracts/windows_ipc.h"
+UI = "ui/src/Theme.cpp"
+EXCLUDED = (
+    "server/src/config/ime_config.cpp",
+    "engine/voice/platforms/windows/main.cpp",
+    "engine/voice/third_party/vendor.h",
+    "engine/ngram/kenlm/lm/model.h",
+    "engine/ngram/octagram/darts.h",
+    "engine/utfcpp/utf8.h",
+    "engine/googlepinyinime-rev/src/dict.cpp",
+    "engine/tests/src/test.cpp",
+    "ui/examples/demo.cpp",
+)
 
 ENTRIES = """[[group]]
 file = "server/src/ipc/ipc.cpp"
@@ -46,6 +62,9 @@ class GlobalsRegistry(SandboxTest):
         TYPING: "void Type()\n{\n}\n",
         GLOBALS: "namespace Global\n{\ninline bool panel_open = false;\n}\n",
         WINDOW: "void Paint()\n{\n}\n",
+        TIP: "void Send()\n{\n}\n",
+        ENGINE: "#pragma once\n",
+        UI: "void Draw()\n{\n}\n",
     }
 
     def assert_violation(self, relative, probe, fix=(), message=()):
@@ -64,9 +83,34 @@ class GlobalsRegistry(SandboxTest):
             (HEADER, "inline std::vector<HANDLE> g_probe(kEvents.size());\n"),
             (TYPING, "int g_probe = 0;\n"),
             (GLOBALS, "inline int g_probe = 0;\n"),
+            (WINDOW, "int g_probe = 0;\n"),
+            (TIP, "int g_probe = 0;\n"),
+            (ENGINE, "inline int g_probe = 0;\n"),
+            (UI, "int g_probe = 0;\n"),
         ):
             with self.subTest(addition), self.appended(relative, addition):
                 self.assert_violation(relative, "g_probe", fix=("参数、返回值或对象成员", "归哪个模块", "谁会改它", REGISTRY))
+
+    def test_imported_copies_tests_examples_and_the_settings_config_are_not_scanned(self):
+        for relative in EXCLUDED:
+            self.write(relative, "int g_probe = 0;\n")
+        self.assert_green()
+
+    def test_the_two_binaries_do_not_use_each_others_globals(self):
+        self.assert_ignored(TIP, "void Probe() { hPipe = nullptr; }\n")
+
+    def test_a_global_of_a_shared_header_is_tracked_in_the_programs_that_link_it(self):
+        entry = '\n[[group]]\nfile = "engine/contracts/windows_ipc.h"\nwhat = "a"\nowner = "b"\nwriters = "c"\nkeep = "d"\nnames = ["g_shared"]\n'
+        with self.appended(ENGINE, "inline int g_shared = 0;\n"), self.appended(REGISTRY, entry):
+            self.assert_green()
+            for relative in (WINDOW, TIP):
+                with self.subTest(relative), self.appended(relative, "void Probe() { ++g_shared; }\n"):
+                    self.assert_violation(relative, "Probe()", fix=("users",))
+
+    def test_a_config_file_still_counts_as_a_user(self):
+        self.write(EXCLUDED[0], "void Probe() { ::hPipe = nullptr; }\n")
+        code, output = self.run_checks()
+        self.assertIn("引用了", output)
 
     def test_a_global_after_a_function_taking_const_is_still_seen(self):
         with self.appended(IPC, "void Probe(const int &value)\n{\n}\nint g_probe = 0;\n"):
@@ -224,6 +268,21 @@ class GlobalsRegistry(SandboxTest):
             "static constexpr struct\n{\n    int a;\n} kShape{1};\n"
             "DECLARE_THING;\n",
         )
+
+    def test_a_braced_argument_inside_parentheses_does_not_hide_the_global(self):
+        for addition in (
+            "auto g_probe = Make(std::make_index_sequence<kItems.size()>{});\n",
+            "std::array<int, 2> g_probe = Fill(Config{}, 2);\n",
+        ):
+            self.assert_new_global(addition)
+        self.assert_ignored(IPC, "void Probe(Config config = {})\n{\n    int g_probe = 0;\n}\n")
+
+    def test_a_huge_table_is_scanned_quickly(self):
+        rows = "".join(f'    {{"k{i}", {{"a", "b"}}}},\n' for i in range(20000))
+        with self.appended(IPC, "static const Row kTable[] = {\n" + rows + "};\n"):
+            started = time.monotonic()
+            self.assert_green()
+            self.assertLess(time.monotonic() - started, 5)
 
     def assert_ignored(self, relative, addition):
         with self.appended(relative, addition):
