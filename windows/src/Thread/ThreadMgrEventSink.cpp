@@ -293,6 +293,7 @@ STDAPI CMetasequoiaIME::OnPushContext(_In_ ITfContext *pContext)
 STDAPI CMetasequoiaIME::OnPopContext(_In_ ITfContext *pContext)
 {
     _HandleFocusedContextStackChange(pContext);
+    _ReleaseStateOfPoppedContext(pContext);
     return S_OK;
 }
 

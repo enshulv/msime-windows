@@ -459,6 +459,8 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     void _DebugCompositionRecovery(_In_z_ const WCHAR *reason, HRESULT hr) const;
     bool _IsLocalSessionResetCurrent(UINT resetToken) const;
     void _CompleteLocalSessionReset(UINT resetToken);
+    void _ReleaseStateOfPoppedContext(_In_ ITfContext *popped);
+    void _HoldResetSlot(_In_opt_ ITfContext *context, UINT resetToken);
     // Discards the queued keys and the composition after a failure: Resync
     // cancels locally and clears the Server composition on the current focus
     // token, Transport runs the full reset, Offline keeps the local composition.
@@ -954,6 +956,7 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     InlinePreview _inlinePreview = InlinePreview::None;
     bool _localResetEditSessionQueued;
     UINT _queuedLocalResetToken;
+    ITfContext *_queuedLocalResetContext = nullptr;
     // Reset token opened by _RequestLocalResync; 0 when the pending reset (if
     // any) is a transport or focus reset.
     UINT _localResyncResetToken;
