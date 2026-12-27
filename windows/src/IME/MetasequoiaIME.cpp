@@ -431,6 +431,24 @@ bool CMetasequoiaIME::_IsLocalSessionResetCurrent(UINT resetToken) const
            _focus.IsLocalResetOpen(resetToken);
 }
 
+bool CMetasequoiaIME::_DiscardPoppedComposition(_In_ ITfContext *popped)
+{
+    if (!_localResetEditSessionQueued || !_pComposition || !_IsSameComObject(popped, _pContext))
+    {
+        return false;
+    }
+    _localResetEditSessionQueued = false;
+    _queuedLocalResetToken = 0;
+    _pComposition->Release();
+    _SetComposition(nullptr);
+    _pContext->Release();
+    _pContext = nullptr;
+    _inlinePreview = InlinePreview::None;
+    _ClearCreatingWordState();
+    _DeleteCandidateList(FALSE, nullptr);
+    return true;
+}
+
 void CMetasequoiaIME::_CompleteLocalSessionReset(UINT resetToken)
 {
     if (!_localResetEditSessionQueued || _queuedLocalResetToken != resetToken)

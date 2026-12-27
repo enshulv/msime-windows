@@ -17,6 +17,9 @@ constexpr BOOL TRUE = 1;
 
 struct ITfContext
 {
+    void Release()
+    {
+    }
 };
 
 namespace GlobalSettings
@@ -190,6 +193,19 @@ struct CMetasequoiaIME
     {
     }
 
+    ITfContext *_pContext = nullptr, *_pComposition = nullptr;
+    bool _localResetEditSessionQueued = false;
+    UINT _queuedLocalResetToken = 0;
+    static bool _IsSameComObject(ITfContext *left, ITfContext *right)
+    {
+        return left == right;
+    }
+    void _SetComposition(ITfContext *composition)
+    {
+        composing = composition != nullptr;
+    }
+    bool _DiscardPoppedComposition(ITfContext *popped);
+
     bool _EndCompositionBeforeSessionRestart(LocalResetText text = LocalResetText::Keep);
     HRESULT _RequestCompositionResetEditSession(ITfContext *pContext, const _KEYSTROKE_STATE &keyState,
                                                 UINT resetToken);
@@ -276,6 +292,15 @@ int main()
         ime._focus.resetPending = left == 2;
         Expect(!ime._EndCompositionBeforeSessionRestart() && ime.composing,
                "offline spelling, voice previews and pending resets are left alone");
+    }
+    for (const bool owns : {false, true})
+    {
+        CMetasequoiaIME ime;
+        ITfContext owner, other;
+        ime._pContext = ime._pComposition = &owner;
+        ime._localResetEditSessionQueued = true;
+        ime._DiscardPoppedComposition(owns ? &owner : &other);
+        Expect(ime.composing != owns, "a queued reset is given up only with the document of its composition");
     }
     Expect(DocumentSwitchResetText(InlinePreview::None) == LocalResetText::Keep &&
                DocumentSwitchResetText(InlinePreview::Spelling) == LocalResetText::Discard,

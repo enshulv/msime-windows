@@ -292,6 +292,10 @@ STDAPI CMetasequoiaIME::OnPushContext(_In_ ITfContext *pContext)
 
 STDAPI CMetasequoiaIME::OnPopContext(_In_ ITfContext *pContext)
 {
+    if (_DiscardPoppedComposition(pContext))
+    {
+        _RequestLocalSessionReset(nullptr, _focus.LocalResetToken());
+    }
     _HandleFocusedContextStackChange(pContext);
     return S_OK;
 }

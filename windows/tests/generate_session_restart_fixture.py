@@ -11,6 +11,7 @@ service, composition, output = map(Path, sys.argv[1:])
 generated = "// Generated from the production composition hand-off; do not edit.\n"
 for path, result, name in (
     (service, "bool", "_EndCompositionBeforeSessionRestart"),
+    (service, "bool", "_DiscardPoppedComposition"),
     (service, "HRESULT", "_RequestCompositionResetEditSession"),
     (composition, "void", "_HandleKeepTypedTextAndEndComposition"),
 ):
