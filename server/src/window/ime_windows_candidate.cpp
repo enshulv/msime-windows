@@ -335,6 +335,8 @@ void SyncConfiguredState(bool apply_input_scheme)
     if (previous)
         RepublishHostSettings();
     BroadcastHostSettingsIfChanged();
+    if (previous)
+        SyncFloatingToolbarListeners();
     if (!previous)
     {
         if (apply_input_scheme)
@@ -604,6 +606,11 @@ void SyncConfiguredState(bool apply_input_scheme)
 }
 
 } // namespace
+
+void RequestConfiguredStateSync()
+{
+    PostMessage(::global_hwnd, WM_TIMER, TIMER_ID_CONFIG_SYNC, 0);
+}
 
 LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
@@ -1018,6 +1025,12 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
         {
             SyncConfiguredState(false);
             FanyNamedPipe::EnqueueEnsureInputSessionMatchesConfigTask();
+            // A save that could not be read yet (still locked by its writer) raises no further
+            // notification, so retry until it loads.
+            if (ImeConfigReloadPending())
+                SetTimer(hwnd, TIMER_ID_CONFIG_SYNC, 300, nullptr);
+            else
+                KillTimer(hwnd, TIMER_ID_CONFIG_SYNC);
         }
         break;
     }

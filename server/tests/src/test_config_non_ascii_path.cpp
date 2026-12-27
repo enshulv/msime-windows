@@ -3420,3 +3420,45 @@ TEST_CASE(config_write_still_picks_up_an_external_edit_made_just_before_it)
     REQUIRE(ReloadImeConfigIfChanged());
     REQUIRE_EQ(GetConfiguredCandidatePageSize(), 9);
 }
+
+TEST_CASE(config_watcher_reports_config_and_provider_store_changes_but_not_other_data_files)
+{
+    using namespace std::chrono_literals;
+    const std::filesystem::path data_dir = FreshDataDir(L"监视", "[appearance]\npage_size = 6\n");
+    ScopedConfigLocation location(data_dir.parent_path());
+    // data_directory() reads the CRT environment, which ScopedEnv does not update once another case has used it.
+    const wchar_t *previous = _wgetenv(L"METASEQUOIA_IME_DATA_DIR");
+    const std::wstring previous_data_dir = previous ? previous : L"";
+    _wputenv_s(L"METASEQUOIA_IME_DATA_DIR", data_dir.c_str());
+    REQUIRE_EQ(AiAssistant::ProviderStore::StorePath(), data_dir / L"ai_providers.json");
+    InitImeConfig();
+    REQUIRE(!ImeConfigReloadPending());
+
+    const HANDLE stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    std::atomic<int> reports{0};
+    std::thread watcher([&] { WatchImeConfigFiles(stop, [&] { ++reports; }); });
+    const auto settled = [&] {
+        std::this_thread::sleep_for(1500ms);
+        return reports.exchange(0);
+    };
+    const int on_start = settled();
+    WriteText(data_dir / L"msime_user.db-wal", "typing");
+    const int on_other_file = settled();
+    WriteText(data_dir / L"config.toml", "[appearance]\npage_size = 9\n");
+    const bool pending = ImeConfigReloadPending();
+    const int on_config = settled();
+    WriteText(data_dir / L"ai_providers.json", "{}");
+    const int on_provider_store = settled();
+    SetEvent(stop);
+    watcher.join();
+    CloseHandle(stop);
+    _wputenv_s(L"METASEQUOIA_IME_DATA_DIR", previous_data_dir.c_str());
+
+    REQUIRE_EQ(on_start, 1);
+    REQUIRE_EQ(on_other_file, 0);
+    REQUIRE(pending);
+    REQUIRE(on_config >= 1);
+    REQUIRE(on_provider_store >= 1);
+    REQUIRE(ReloadImeConfigIfChanged());
+    REQUIRE(!ImeConfigReloadPending());
+}
