@@ -172,6 +172,11 @@ class ConfigChangeNotification
         Close();
     }
 
+    HANDLE Event() const
+    {
+        return directory_ == INVALID_HANDLE_VALUE ? nullptr : overlapped_.hEvent;
+    }
+
   private:
     bool Arm()
     {
@@ -267,6 +272,8 @@ uint64_t HashText(const std::string &text)
 }
 
 constexpr auto kConfigHashCheckInterval = std::chrono::seconds(30);
+constexpr DWORD kConfigWatchSettleMs = 150;
+constexpr DWORD kConfigUnwatchedPollMs = 300;
 
 struct ConfigLoader
 {
@@ -1465,9 +1472,69 @@ ImeConfigRevision ReadLoadedLocked(const std::function<void()> &read)
 
 bool ReloadImeConfigIfChanged()
 {
-    // 候选窗的 300ms 定时器、统计管道线程、语音浮层等多个线程都会调用这里，串行化避免同一次变更重载两遍。
+    // 界面线程、统计管道线程、语音浮层等多个线程都会调用这里，串行化避免同一次变更重载两遍。
     std::lock_guard reload_lock(g_loader.reload_mutex);
     return ReloadIfChangedLocked();
+}
+
+bool ImeConfigReloadPending()
+{
+    std::lock_guard state_lock(g_loader.state_mutex);
+    const auto identity = ReadConfigFileIdentity(g_loader.path);
+    if (identity && (!g_loader.last_identity || !(*identity == *g_loader.last_identity)))
+        return true;
+    if (!g_loader.provider_store_seen)
+        return false;
+    std::error_code error;
+    const auto store_time = std::filesystem::last_write_time(AiAssistant::ProviderStore::StorePath(), error);
+    return (error ? std::nullopt : std::optional(store_time)) != g_loader.provider_store_last_write_time;
+}
+
+void WatchImeConfigFiles(void *stop, const std::function<void()> &changed)
+{
+    ConfigChangeNotification config;
+    ConfigChangeNotification providers;
+    bool announced = false;
+    for (;;)
+    {
+        config.Watch(GetImeConfigPath());
+        providers.Watch(AiAssistant::ProviderStore::StorePath());
+        if (!announced)
+        {
+            changed();
+            announced = true;
+        }
+        const HANDLE handles[] = {stop, config.Event(), providers.Event()};
+        const bool watching = handles[1] && handles[2];
+        DWORD timeout = kConfigUnwatchedPollMs;
+        if (watching)
+        {
+            std::lock_guard state_lock(g_loader.state_mutex);
+            const auto until_hash_check = std::chrono::duration_cast<std::chrono::milliseconds>(
+                g_loader.next_hash_check - std::chrono::steady_clock::now());
+            timeout = static_cast<DWORD>(std::clamp<long long>(
+                until_hash_check.count(), 1000, std::chrono::milliseconds(kConfigHashCheckInterval).count()));
+        }
+        const DWORD result = WaitForMultipleObjects(watching ? 3 : 1, handles, FALSE, timeout);
+        if (result == WAIT_OBJECT_0 || result == WAIT_FAILED)
+            return;
+        if (result == WAIT_TIMEOUT)
+        {
+            // A deleted and recreated directory leaves the old handle silent, so watch it afresh.
+            config.Stop();
+            providers.Stop();
+            config.Watch(GetImeConfigPath());
+            providers.Watch(AiAssistant::ProviderStore::StorePath());
+            changed();
+            continue;
+        }
+        // Lets a multi-step save finish, and caps the rate while the data directory is being written.
+        if (WaitForSingleObject(stop, kConfigWatchSettleMs) == WAIT_OBJECT_0)
+            return;
+        const bool config_changed = config.Poll();
+        if (providers.Poll() || config_changed)
+            changed();
+    }
 }
 
 ImeConfigRevision ReadLoadedImeConfig(const std::function<void()> &read)
