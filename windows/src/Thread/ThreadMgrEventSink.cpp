@@ -293,6 +293,11 @@ STDAPI CMetasequoiaIME::OnPushContext(_In_ ITfContext *pContext)
 STDAPI CMetasequoiaIME::OnPopContext(_In_ ITfContext *pContext)
 {
     _HandleFocusedContextStackChange(pContext);
+    pContext->AddRef();
+    if (!_msgWndHandle || !PostMessage(_msgWndHandle, WM_ReleasePoppedContext, 0, reinterpret_cast<LPARAM>(pContext)))
+    {
+        pContext->Release();
+    }
     return S_OK;
 }
 

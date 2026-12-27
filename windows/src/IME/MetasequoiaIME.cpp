@@ -333,6 +333,7 @@ CMetasequoiaIME::~CMetasequoiaIME()
 {
     _UninitBareShiftKeyboardHook();
     _ClearDeferredKeyDowns();
+    _HoldResetSlot(nullptr, 0);
     // Deactivate normally owns the unbind.  Keep this owner-aware fallback for
     // partial activation failures without allowing a delayed old service
     // destructor to clear a newer service's TLS bindings.
@@ -431,14 +432,65 @@ bool CMetasequoiaIME::_IsLocalSessionResetCurrent(UINT resetToken) const
            _focus.IsLocalResetOpen(resetToken);
 }
 
+void CMetasequoiaIME::_HoldResetSlot(_In_opt_ ITfContext *context, UINT resetToken)
+{
+    if (context)
+    {
+        context->AddRef();
+    }
+    if (_queuedLocalResetContext)
+    {
+        _queuedLocalResetContext->Release();
+    }
+    _queuedLocalResetContext = context;
+    _queuedLocalResetToken = resetToken;
+    _localResetEditSessionQueued = context != nullptr;
+}
+
+void CMetasequoiaIME::_ReleaseStateOfPoppedContext(_In_ ITfContext *popped)
+{
+    const bool resetLost = _localResetEditSessionQueued && _IsSameComObject(popped, _queuedLocalResetContext);
+    const bool compositionLost = _focus.IsLocalResetPending() && _IsComposing() && _IsSameComObject(popped, _pContext);
+    const bool keyLost = _hasDeferredKeyInFlight && _IsSameComObject(popped, _deferredKeyInFlight.context);
+    if (!resetLost && !compositionLost && !keyLost)
+    {
+        return;
+    }
+    if (resetLost)
+    {
+        _HoldResetSlot(nullptr, 0);
+    }
+    if (compositionLost)
+    {
+        _pComposition->Release();
+        _SetComposition(nullptr);
+        _pContext->Release();
+        _pContext = nullptr;
+        _inlinePreview = InlinePreview::None;
+        _ClearCreatingWordState();
+        _DeleteCandidateList(FALSE, nullptr);
+    }
+    if (keyLost)
+    {
+        _FailDeferredKey(_deferredKeyReplayToken, DeferredKeyFailureReason::Superseded);
+    }
+    if (_focus.IsLocalResetPending())
+    {
+        _RequestLocalSessionReset(nullptr, _focus.LocalResetToken());
+    }
+    else if ((resetLost || keyLost) && !_IsComposing())
+    {
+        (void)_RequestLocalResync(LocalResetText::Keep);
+    }
+}
+
 void CMetasequoiaIME::_CompleteLocalSessionReset(UINT resetToken)
 {
     if (!_localResetEditSessionQueued || _queuedLocalResetToken != resetToken)
     {
         return;
     }
-    _localResetEditSessionQueued = false;
-    _queuedLocalResetToken = 0;
+    _HoldResetSlot(nullptr, 0);
 
     const UINT currentToken = _focus.LocalResetToken();
     if (_focus.IsLocalResetPending() && currentToken != resetToken)
@@ -535,8 +587,7 @@ void CMetasequoiaIME::_RequestLocalSessionReset(_In_opt_ ITfContext *preferredCo
         _KEYSTROKE_STATE keyState = {};
         keyState.Category = CATEGORY_COMPOSING;
         keyState.Function = FUNCTION_CANCEL;
-        _localResetEditSessionQueued = true;
-        _queuedLocalResetToken = resetToken;
+        _HoldResetSlot(resetContext, resetToken);
         const HRESULT resetRequestHr = _RequestCompositionResetEditSession(resetContext, keyState, resetToken);
         if (FAILED(resetRequestHr) && _localResetEditSessionQueued && _queuedLocalResetToken == resetToken)
         {
@@ -544,8 +595,7 @@ void CMetasequoiaIME::_RequestLocalSessionReset(_In_opt_ ITfContext *preferredCo
             // its queue slot. Keep the exact reset gate closed and retry from
             // the reconnect timer; reopening IPC here could bind the old
             // local composition to a new server focus token.
-            _localResetEditSessionQueued = false;
-            _queuedLocalResetToken = 0;
+            _HoldResetSlot(nullptr, 0);
             if (Global::g_connected && _msgWndHandle && IsWindow(_msgWndHandle))
             {
                 _ipcReconnectDelayMs = CONNECT_NAMEDPIPE_RETRY_INTERVAL_MS;
@@ -815,8 +865,7 @@ STDAPI CMetasequoiaIME::ActivateEx(ITfThreadMgr *pThreadMgr, TfClientId tfClient
     _WakeServerIfNeeded();
     _focus.BeginTipActivation();
     _focusLossDeferPending = false;
-    _localResetEditSessionQueued = false;
-    _queuedLocalResetToken = 0;
+    _HoldResetSlot(nullptr, 0);
     BindNamedpipeFocusState(this, &_focus, &_hToTsfWorkerThreadPipe, &_workerPipeGeneration, &_temporaryJapanesePolicy,
                             &_serverStripsSensitiveFlag, &_hostSettings);
 
@@ -970,8 +1019,7 @@ STDAPI CMetasequoiaIME::Deactivate()
     _focus.ForgetAcknowledgement();
     BeginNamedpipeLocalSessionReset(LocalResetText::Discard); // invalidate queued dirty-reset messages
     _focus.AbandonLocalReset();
-    _localResetEditSessionQueued = false;
-    _queuedLocalResetToken = 0;
+    _HoldResetSlot(nullptr, 0);
     _localResyncResetToken = 0;
     _ClearDeferredKeyDowns();
     MarkNamedpipeFocusLost();
@@ -1108,6 +1156,11 @@ STDAPI CMetasequoiaIME::Deactivate()
         // 这一份状态，只 KillTimer 会让标志停在 true，消息窗口重建后就再也装不上
         // 定时器了，所以走完整的取消路径。
         _CancelPairedPunctuationCaretMove();
+        MSG popped = {};
+        while (PeekMessage(&popped, _msgWndHandle, WM_ReleasePoppedContext, WM_ReleasePoppedContext, PM_REMOVE))
+        {
+            reinterpret_cast<ITfContext *>(popped.lParam)->Release();
+        }
         DestroyWindow(_msgWndHandle);
         if (Global::msgWndHandle == _msgWndHandle)
         {

@@ -1259,6 +1259,12 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
         }
         break;
     }
+    case WM_ReleasePoppedContext: {
+        ITfContext *popped = reinterpret_cast<ITfContext *>(lParam);
+        pIME->_ReleaseStateOfPoppedContext(popped);
+        popped->Release();
+        break;
+    }
     case WM_CleanupCandidatePresenter: {
         pIME->_DrainPendingCandidatePresenterCleanup();
         break;
