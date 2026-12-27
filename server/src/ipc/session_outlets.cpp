@@ -84,6 +84,10 @@ class ServerReplyOutlet final : public typing::ReplyOutlet
     {
         return ::IsPipeActivationCurrent(client_id, activation_epoch);
     }
+    bool CanSendToTsfWorkerClient(uint64_t client_id, uint64_t activation_epoch) override
+    {
+        return ::CanSendToTsfWorkerClient(client_id, activation_epoch);
+    }
     bool SendToTsfClientViaNamedpipe(uint64_t client_id, uint64_t activation_epoch, UINT msg_type, uint64_t request_id,
                                      const std::wstring &pipeData) override
     {

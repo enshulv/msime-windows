@@ -156,6 +156,7 @@ uint64_t DeactivatePipeRouteForForegroundClient(uint64_t client_id, uint64_t mai
 PipeClientActivation GetActivePipeClient();
 bool IsActivePipeClient(uint64_t client_id, uint64_t activation_epoch = 0);
 bool IsPipeActivationCurrent(uint64_t client_id, uint64_t activation_epoch);
+bool CanSendToTsfWorkerClient(uint64_t client_id, uint64_t activation_epoch);
 // Whether the focused window's input thread belongs to a TSF client that is still
 // connected. This is the usable "the window being looked at runs this IME"
 // question: ownership (the active client) cannot answer it, because a route-only

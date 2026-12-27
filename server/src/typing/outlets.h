@@ -39,6 +39,7 @@ class ReplyOutlet
     virtual bool ClientNegotiatedLongCommitText(uint64_t client_id) = 0;
     virtual bool ClientNegotiatedVerbatimCandidate(uint64_t client_id) = 0;
     virtual bool IsPipeActivationCurrent(uint64_t client_id, uint64_t activation_epoch) = 0;
+    virtual bool CanSendToTsfWorkerClient(uint64_t client_id, uint64_t activation_epoch) = 0;
     virtual bool SendToTsfClientViaNamedpipe(uint64_t client_id, uint64_t activation_epoch, UINT msg_type,
                                              uint64_t request_id, const std::wstring &pipeData) = 0;
     virtual bool SendLongCommitTextToTsfClient(uint64_t client_id, uint64_t activation_epoch, UINT base_type,

@@ -2400,7 +2400,8 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
     if (!typing::Session().english_input_mode() && letter_key &&
         FanyImeIpc::ShouldAutoCommitCompleteWubiCode(GetConfiguredWubiFourCodeAutoCommit(),
                                                      typing::Session().Engine()->wubi_unique_four_code(),
-                                                     typing::Session().composition().creating_word.active))
+                                                     typing::Session().composition().creating_word.active) &&
+        SessionOutlets().reply.CanSendToTsfWorkerClient(client_id, activation_epoch))
     {
         // 候选页是异步发布的：此刻 ui.items / ui.page_words 可能还停在第 3 码那一拍，而提交
         // 路径读的正是这两份数据。先按当前组合同步重建一次，否则会把上一拍的候选上屏。
@@ -2453,7 +2454,8 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
         FanyImeIpc::ShouldCommitCompleteWubiCodeOnNextKey(
             GetConfiguredWubiFifthCodeTopCommit(), GetConfiguredWubiMixedPinyin(),
             typing::Session().Engine()->wubi_four_code_is_complete(), /*key_is_letter=*/true, /*caret_at_end=*/true,
-            typing::Session().composition().creating_word.active))
+            typing::Session().composition().creating_word.active) &&
+        SessionOutlets().reply.CanSendToTsfWorkerClient(client_id, activation_epoch))
     {
         ScopedKeyStage prepare_top_commit{client_id, activation_epoch, request_id, L"handle-candidates"};
         PrepareCandidateList(client_id, activation_epoch);

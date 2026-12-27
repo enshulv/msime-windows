@@ -1386,6 +1386,15 @@ bool IsPipeActivationCurrent(uint64_t client_id, uint64_t activation_epoch)
     return g_active_client_state.matches(client_id, activation_epoch);
 }
 
+bool CanSendToTsfWorkerClient(uint64_t client_id, uint64_t activation_epoch)
+{
+    std::lock_guard lock(g_pipe_clients_mutex);
+    const auto it = g_pipe_clients.find(client_id);
+    return client_id != 0 && g_active_client_state.matches(client_id, activation_epoch) && it != g_pipe_clients.end() &&
+           it->second.to_tsf_worker_thread_pipe && it->second.to_tsf_worker_thread_registration_id != 0 &&
+           it->second.to_tsf_worker_thread_ready;
+}
+
 namespace
 {
 // client_id is pid << 32 | tid of the TSF thread. A match against the foreground

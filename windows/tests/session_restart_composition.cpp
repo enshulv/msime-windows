@@ -276,6 +276,10 @@ int main()
         Expect(leaving.TakeServerCopyLost(departure.claimed) == departure.lost,
                "another process, an unnamed foreground, focus in another process or another claim loses the copy");
         Expect(!leaving.TakeServerCopyLost(false), "one departure ends one composition");
+        leaving.Note(departure.foreground, departure.focus, kOwn);
+        Expect(leaving.TakeDocumentSwitchText(departure.claimed) ==
+                   (departure.lost ? LocalResetText::Keep : LocalResetText::KeepBehindQueuedSessions),
+               "another document keeps the typed text, behind the queued sessions unless the Server copy is gone");
     }
     return failures == 0 ? 0 : 1;
 }

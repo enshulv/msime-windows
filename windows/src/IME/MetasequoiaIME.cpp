@@ -386,7 +386,7 @@ bool CMetasequoiaIME::_IsFocusSessionCurrent(uint64_t focusToken, _In_opt_ ITfCo
     {
         return false;
     }
-    if (expectedContext == nullptr)
+    if (expectedContext == nullptr || (_focus.LocalResetWaitsForQueuedSessions() && expectedContext == _pContext))
     {
         return true;
     }

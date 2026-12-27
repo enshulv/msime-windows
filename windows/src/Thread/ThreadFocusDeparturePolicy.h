@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../IPC/LocalResetText.h"
+
 class ThreadFocusDeparture
 {
   public:
@@ -16,6 +18,11 @@ class ThreadFocusDeparture
         const bool lost = mayHaveLeft_ || lostOtherwise;
         mayHaveLeft_ = false;
         return lost;
+    }
+
+    LocalResetText TakeDocumentSwitchText(bool lostOtherwise)
+    {
+        return TakeServerCopyLost(lostOtherwise) ? LocalResetText::Keep : LocalResetText::KeepBehindQueuedSessions;
     }
 
   private:

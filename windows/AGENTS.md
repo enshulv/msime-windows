@@ -100,7 +100,7 @@
 | 类别 | 原因 | 动作 |
 |---|---|---|
 | Stale | focus token、组合纪元、reset token 或焦点代已被取代 | 只丢这颗键，不再发起重置 |
-| Resync | 宿主拒绝 edit session（S_FALSE、E_NOTIMPL 等）、RequestEditSession 失败、异步投递失败，以及 OnEndEdit 组合属性检查、文档不匹配等非传输问题 | 丢键、吞队列、本地取消组合；不轮换 token、不关管道，闸门重开时在同一 token 上发 HideCandidateWnd 清 Server 组合 |
+| Resync | 宿主拒绝 edit session（S_FALSE、E_NOTIMPL 等）、RequestEditSession 失败、异步投递失败，以及 OnEndEdit 组合属性检查、走不了留字重置的文档不匹配（语音预览）等非传输问题 | 丢键、吞队列、本地取消组合；不轮换 token、不关管道，闸门重开时在同一 token 上发 HideCandidateWnd 清 Server 组合 |
 | Transport | 写失败、回复读失败/坏帧、`TransportUnavailable`、`DefinitelyNotSent`、`DeliveryAmbiguous`、提交回复 1500 ms 窗口耗尽、已在等回复的提交键在同一焦点下被组合纪元取代、worker 断开 | 丢键、吞队列、完整重置（新 focus token、重开回复管道）；组合里已打的字原样留在文档里并结束组合 |
 | Offline | 离线原始通道里的宿主失败 | 丢键、吞队列，保留本地组合（此时它是唯一权威） |
 
@@ -135,7 +135,7 @@ session 直接消费；session 自己那次读（`TryReadCommitReplyFromServerPi
 - TSF 激活/停用与窗口瞬时失焦不是同一事件。切换到别的输入法使用 `ClientDeactivated`；宿主内部
   的临时焦点变化使用 suspended/reset 流程。Excel 单元格编辑、浏览器和 Windows Text Input Host
   对焦点的处理不同，修改时都要回归。
-- 重新激活会话（`RequireNamedpipeFocusActivation`）、别的进程或别的线程认领会话，都会让 Server 从空开始：还留着的组字要经 `_EndCompositionBeforeSessionRestart` 原样留字并结束，见[决策记录](../.agents/notes/implemented/input-behavior/end-composition-on-session-restart.md)。用户把光标点到组字外也走这条，且已申请的编辑会话照常跑。
+- 重新激活会话（`RequireNamedpipeFocusActivation`）、别的进程或别的线程认领会话，都会让 Server 从空开始：还留着的组字要经 `_EndCompositionBeforeSessionRestart` 原样留字并结束，见[决策记录](../.agents/notes/implemented/input-behavior/end-composition-on-session-restart.md)。用户把光标点到组字外、或换到同一程序里的另一个文档也走这条，且已申请的编辑会话照常跑。
 - 候选 presenter teardown 时要先隐藏并清除**当前 Server 会话**，同时防止旧 cleanup 消息清掉
   新 composition 的候选；保留现有 session-active 与 async-cleanup 防护。
 - Server 不可用时只能提交 TSF 已确定拥有的本地原始输入。没有候选权威时不要猜测候选文本；空格、数字、

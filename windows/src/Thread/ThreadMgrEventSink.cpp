@@ -113,9 +113,8 @@ STDAPI CMetasequoiaIME::OnSetFocus(_In_ ITfDocumentMgr *pDocMgrFocus, _In_ ITfDo
         {
             _DebugCompositionRecovery(L"focus-document-mismatch", ownerHr);
             // The composition belongs to another document; the pipes are fine.
-            if (!_threadFocusDeparture.TakeServerCopyLost(!Global::g_connected ||
-                                                          NamedpipeSessionTakenByAnotherThread()) ||
-                !_EndCompositionBeforeSessionRestart())
+            if (!_EndCompositionBeforeSessionRestart(_threadFocusDeparture.TakeDocumentSwitchText(
+                    !Global::g_connected || NamedpipeSessionTakenByAnotherThread())))
             {
                 _ResetSessionAfterFailure(DeferredKeyFailureKind::Resync);
             }
@@ -238,7 +237,8 @@ STDAPI CMetasequoiaIME::OnSetFocus(_In_ ITfDocumentMgr *pDocMgrFocus, _In_ ITfDo
     {
         ITfDocumentMgr *pCandidateListDocumentMgr = nullptr;
         ITfContext *pTfContext = _pCandidateListUIPresenter->_GetContextDocument();
-        if ((nullptr != pTfContext) && SUCCEEDED(pTfContext->GetDocumentMgr(&pCandidateListDocumentMgr)))
+        if ((nullptr != pTfContext) && SUCCEEDED(pTfContext->GetDocumentMgr(&pCandidateListDocumentMgr)) &&
+            pCandidateListDocumentMgr)
         {
             if (_IsSameComObject(pCandidateListDocumentMgr, pDocMgrFocus))
             {

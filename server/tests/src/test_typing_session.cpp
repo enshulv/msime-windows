@@ -120,6 +120,10 @@ class RecordingReplyOutlet final : public typing::ReplyOutlet
         ++recorded_.activation_checks;
         return true;
     }
+    bool CanSendToTsfWorkerClient(uint64_t, uint64_t) override
+    {
+        return false;
+    }
     bool SendToTsfClientViaNamedpipe(uint64_t, uint64_t, UINT msg_type, uint64_t, const std::wstring &pipeData) override
     {
         recorded_.log.push_back("reply:" + std::to_string(msg_type));
@@ -430,6 +434,20 @@ typing::Outlets &SessionOutlets()
     static RecordingLearningOutlet learning{g_recorded};
     static typing::Outlets outlets{reply, window, async, learning, typing::Session().input_history()};
     return outlets;
+}
+
+TEST_CASE(typing_a_wubi_code_is_kept_when_its_automatic_commit_cannot_reach_the_client)
+{
+    const Typing typing;
+    typing::Session().engine_sessions().Rebuild([] { return std::make_shared<EngineInputSession>(SchemeType::Wubi); });
+    for (const std::string code : {"VBVB", "WQVBW"})
+    {
+        FanyNamedPipe::ClearState();
+        for (const char letter : code)
+            Press(101, letter, static_cast<WCHAR>(letter - 'A' + 'a'));
+        Press(101, VK_SPACE, L' ');
+        REQUIRE(g_recorded.replies.back().text == (code == "VBVB" ? L"\u597d\u597d" : L"\u4f60\u597d"));
+    }
 }
 
 TEST_CASE(typing_ni_then_space_commits_the_first_candidate)
