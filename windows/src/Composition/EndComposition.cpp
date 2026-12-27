@@ -166,7 +166,10 @@ void CMetasequoiaIME::_HandleKeepTypedTextAndEndComposition(TfEditCookie ec, _In
         }
     }
     _PlaceKeptTextCaret(ec, pContext, caret);
-    _inlinePreview = InlinePreview::None;
+    if (!_focus.LocalResetWaitsForQueuedSessions())
+    {
+        _inlinePreview = InlinePreview::None;
+    }
     _DeleteCandidateList(FALSE, pContext);
     _ClearCreatingWordState();
     _TerminateComposition(ec, pContext, TRUE);
