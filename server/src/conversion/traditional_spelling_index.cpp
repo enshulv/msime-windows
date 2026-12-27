@@ -3,6 +3,8 @@
 #include "chinese_converter.h"
 #include "opencc_character_tables.h"
 
+#include <algorithm>
+
 namespace ChineseConverter
 {
 namespace
@@ -17,8 +19,14 @@ class OpenCcIndex final : public TraditionalSpellingIndex
 
     std::vector<std::string> CharacterTableSpellingsOf(const std::string &character) const override
     {
-        return WithoutOtherIndependentSimplifiedCharacters(character, CharacterTableSpellings(character),
-                                                           IsIndependentSimplifiedCharacter);
+        auto spellings = WithoutOtherIndependentSimplifiedCharacters(character, CharacterTableSpellings(character),
+                                                                     IsIndependentSimplifiedCharacter);
+        for (auto &traditional : CharactersSimplifiedTo(character))
+        {
+            if (std::find(spellings.begin(), spellings.end(), traditional) == spellings.end())
+                spellings.push_back(std::move(traditional));
+        }
+        return spellings;
     }
 
     bool IsSimplifiedSpelling(const std::string &text) const override

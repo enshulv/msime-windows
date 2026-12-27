@@ -48,6 +48,7 @@ namespace traditional_variant_detail
 // 1. 单字写法被两个以上简体写法的单字底词展开、它的首选底词也在其中时，归首选底词；
 // 2. 有底词就等于这种写法、且这个底词是简体写法时，归它；
 // 3. 归第一个列出这种写法的底词。
+// 用户固定了位置的行，写法就是它自己的底词时，这种写法归它，不并进别的底词那一组。
 inline std::unordered_map<std::string, std::string> SpellingOwners(
     const std::vector<WordItem> &items, const std::vector<std::vector<std::string>> &listed,
     const ChineseConverter::TraditionalSpellingIndex &index)
@@ -79,6 +80,13 @@ inline std::unordered_map<std::string, std::string> SpellingOwners(
         const std::string preferred = index.PreferredWordOf(spelling);
         if (std::find(listers.begin(), listers.end(), preferred) != listers.end())
             owners[spelling] = preferred;
+    }
+    for (size_t position = 0; position < items.size(); ++position)
+    {
+        const std::string &word = items[position].word;
+        if (items[position].fixed_position > 0 &&
+            std::find(listed[position].begin(), listed[position].end(), word) != listed[position].end())
+            owners[word] = word;
     }
     return owners;
 }
@@ -209,6 +217,7 @@ inline void HangOnLastGroupHead(std::vector<WordItem> &items, std::vector<WordIt
  * 键见 VariantChoiceKeyOf，云、AI 候选和键为空的候选不查记录；remembered 不持有函数时按没有记录处理；
  * 没有写法的候选原样保留。
  * 填了写法的项之间，两个不同底词（word）出同一种写法时只留一项，依次按：
+ * 固定了位置（fixed_position 大于 0）、写法就等于自己底词的项留下这种写法；其余情况下，
  * 单字写法被两个以上简体写法（index.IsSimplifiedSpelling 为真）的单字底词展开、且它的首选底词
  * （index.PreferredWordOf）也在其中时，留首选底词；写法就等于自己底词、且这个底词是简体写法时，留它；
  * 否则留前面的。另一项去掉这种写法；写法全被去掉的候选不占列表的一项，挂到输出里它之前、离它最近的本地组首上
