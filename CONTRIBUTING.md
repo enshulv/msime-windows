@@ -41,7 +41,7 @@ gh run download <runId> -n dev-installer
 解压后目录里有三个文件：
 
 ```
-MetasequoiaIME_Setup_v0.7.1-dev.<日期>.<commit>.exe
+MetasequoiaIME_Setup_v<版本>-dev.<日期>.<commit>.exe
 dev-build.cer
 import-dev-trust.ps1
 ```

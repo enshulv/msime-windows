@@ -47,7 +47,7 @@
 - `sign-dev-build.ps1` 复用同一次运行早先创建的证书，所以包内二进制和安装包总在同一签名下；复用的依据是本次运行写在 `RUNNER_TEMP` 里的指纹标记，不按 subject 猜，机器上残留的旧证书不会被误用。`DEV_CERT_PATH` 指出 `.cer` 的导出位置
 - 证书有效期 90 天：artifact 只留 7 天，但用户可能下载到本地后放很久才装，而安装器校验的是签名时刻证书是否有效；`import-dev-trust.ps1` 会打印这张 `.cer` 自带的到期时间，发现已过期就直接退出，不往受信任存储里写
 - `import-dev-trust.ps1` 也随 artifact 分发，用户解压后在管理员 PowerShell 里直接跑
-- 版本号带 `-dev.<日期>.<commit>`，由 `scripts/dev-build-version.py` 从 `version.txt` 派生；设置页的更新检查会剥掉 `-dev` 后缀做数字比较，dev 包不会提示升级
+- 版本号带 `-dev.<日期>.<commit>`，由 `scripts/dev-build-version.py` 生成，基线版本取当前提交历史里最高的正式版标签（`v主.次.修`）与 `version.txt` 两者中较高的一个（nightly 相同）。标签要完整克隆才数得到：CI 上浅克隆或历史里没有正式版标签时构建失败，本地没有时退回 `version.txt` 并在标准错误提示。设置页的更新检查会剥掉 `-dev` 后缀做数字比较，dev 包只在出了比基线高的正式版时提示升级
 - 不要把这两个脚本接进 release 路径：正式发布的签名在 `scripts/ci/sign-binaries.ps1` 或 SignPath，两套互不相干
 
 ## Nightly build

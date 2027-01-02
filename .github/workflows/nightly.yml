@@ -83,10 +83,38 @@ jobs:
             echo "New commits since the last nightly (or the marker could not be read); building."
           fi
 
-  tip:
-    name: TSF ${{ matrix.name }}
+  # The base version comes from the release tags, which needs the history the build jobs skip.
+  # It is derived once here so every job of the run carries the same one.
+  version:
+    name: Version
     needs: gate
     if: ${{ !cancelled() && needs.gate.result != 'failure' && needs.gate.outputs.changed != 'false' }}
+    runs-on: ${{ github.repository_owner == 'metasequoiaime' && 'depot-ubuntu-24.04' || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      display: ${{ steps.version.outputs.display }}
+      quad: ${{ steps.version.outputs.quad }}
+    steps:
+      - name: Check out the full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      # A fork does not necessarily carry the release tags, or recent ones.
+      - name: Fetch the upstream release tags into a fork
+        if: github.repository_owner != 'metasequoiaime'
+        run: git fetch --no-tags https://github.com/metasequoiaime/MSIME-Windows.git '+refs/tags/v*:refs/tags/v*'
+      - name: Derive the nightly version
+        id: version
+        run: python3 scripts/dev-build-version.py --github-output "$GITHUB_OUTPUT" --channel nightly
+
+  tip:
+    name: TSF ${{ matrix.name }}
+    needs: [gate, version]
+    if: ${{ !cancelled() && needs.gate.result != 'failure' && needs.gate.outputs.changed != 'false' && needs.version.result == 'success' }}
     runs-on: depot-windows-2025-8
     timeout-minutes: 60
     strategy:
@@ -108,12 +136,10 @@ jobs:
           submodules: recursive
       - name: Stamp the nightly version into the resource
         shell: pwsh
+        env:
+          VERSION_QUAD: ${{ needs.version.outputs.quad }}
         run: |
-          $base = python scripts/dev-build-version.py --base
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $date = python scripts/dev-build-version.py --date
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python scripts/apply_version.py --version "$base.$date"
+          python scripts/apply_version.py --version "$env:VERSION_QUAD"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Restore dependency binaries
         id: vcpkg-cache
@@ -152,8 +178,8 @@ jobs:
 
   server:
     name: Server
-    needs: gate
-    if: ${{ !cancelled() && needs.gate.result != 'failure' && needs.gate.outputs.changed != 'false' }}
+    needs: [gate, version]
+    if: ${{ !cancelled() && needs.gate.result != 'failure' && needs.gate.outputs.changed != 'false' && needs.version.result == 'success' }}
     runs-on: depot-windows-2025-8
     timeout-minutes: 90
     env:
@@ -166,12 +192,10 @@ jobs:
           submodules: recursive
       - name: Stamp the nightly version into the resource
         shell: pwsh
+        env:
+          VERSION_QUAD: ${{ needs.version.outputs.quad }}
         run: |
-          $base = python scripts/dev-build-version.py --base
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $date = python scripts/dev-build-version.py --date
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python scripts/apply_version.py --version "$base.$date"
+          python scripts/apply_version.py --version "$env:VERSION_QUAD"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Restore dependency binaries
         id: vcpkg-cache
@@ -195,14 +219,14 @@ jobs:
           key: ${{ steps.vcpkg-cache.outputs.key }}-boost
       - name: Configure
         shell: pwsh
+        env:
+          VERSION_DISPLAY: ${{ needs.version.outputs.display }}
         run: |
-          $display = python scripts/dev-build-version.py --display --channel nightly
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $cmakeArgs = @(
             '-S', 'server', '-B', 'server/build-release', '-G', 'Ninja Multi-Config',
             "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake",
             '-DVCPKG_TARGET_TRIPLET=x64-windows',
-            "-DMSIME_PRODUCT_VERSION_OVERRIDE=$display"
+            "-DMSIME_PRODUCT_VERSION_OVERRIDE=$env:VERSION_DISPLAY"
           )
           $cmakeArgs += @(./scripts/ci/cmake-sccache-args.ps1 -SetupOutcome '${{ steps.sccache.outcome }}')
           cmake @cmakeArgs
@@ -237,7 +261,7 @@ jobs:
 
   package:
     name: Package and publish
-    needs: [gate, tip, server]
+    needs: [gate, version, tip, server]
     if: ${{ !cancelled() && needs.gate.result != 'failure' && needs.gate.outputs.changed != 'false' && needs.tip.result == 'success' && needs.server.result == 'success' }}
     # The publish step talks to github.com several times (release view/create/edit/upload) and
     # the downloads upstream of it have been the flakiest part of the week -- retry the whole
@@ -251,20 +275,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
-      - name: Read the nightly version
-        id: version
-        shell: pwsh
-        run: |
-          $base = python scripts/dev-build-version.py --base
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $display = python scripts/dev-build-version.py --display --channel nightly
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $date = python scripts/dev-build-version.py --date
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          # The PE quad carries YYMMDD in the fourth field, same as dev builds; the installer's
-          # VersionInfoVersion only accepts digits and dots.
-          "display=$display" >> $env:GITHUB_OUTPUT
-          "quad=$base.$date" >> $env:GITHUB_OUTPUT
       - name: Download the x64 TSF binary and symbols
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -296,7 +306,7 @@ jobs:
         shell: pwsh
         working-directory: installer
         env:
-          TARGET_VERSION: ${{ steps.version.outputs.display }}
+          TARGET_VERSION: ${{ needs.version.outputs.display }}
         run: >
           pwsh -File ./Prepare-PackageFiles.ps1 -TargetVersion $env:TARGET_VERSION
           -RepoRoot (Resolve-Path '..').Path
@@ -323,7 +333,7 @@ jobs:
         shell: pwsh
         working-directory: installer
         env:
-          TARGET_VERSION: ${{ steps.version.outputs.display }}
+          TARGET_VERSION: ${{ needs.version.outputs.display }}
         run: pwsh -File ./Compile-Installer.ps1 -TargetVersion $env:TARGET_VERSION
       - name: Sign the installer
         shell: pwsh
@@ -331,7 +341,7 @@ jobs:
           CERTIFICATE_BASE64: ${{ secrets.NIGHTLY_CERTIFICATE_BASE64 }}
           CERTIFICATE_PASSWORD: ${{ secrets.NIGHTLY_CERTIFICATE_PASSWORD }}
           TIMESTAMP_URL: ${{ vars.WINDOWS_SIGNING_TIMESTAMP_URL || 'http://timestamp.digicert.com' }}
-        run: ./scripts/ci/sign-binaries.ps1 -Path (Join-Path $PWD "installer/Output/MetasequoiaIME_Setup_v${{ steps.version.outputs.display }}.exe")
+        run: ./scripts/ci/sign-binaries.ps1 -Path (Join-Path $PWD "installer/Output/MetasequoiaIME_Setup_v${{ needs.version.outputs.display }}.exe")
       - name: Verify every signature came from the nightly certificate
         shell: pwsh
         env:
@@ -359,7 +369,7 @@ jobs:
         id: asset
         shell: pwsh
         env:
-          TARGET_VERSION: ${{ steps.version.outputs.display }}
+          TARGET_VERSION: ${{ needs.version.outputs.display }}
         run: |
           $built = "installer/Output/MetasequoiaIME_Setup_v$env:TARGET_VERSION.exe"
           if (-not (Test-Path $built)) { throw "Inno Setup did not produce $built" }
@@ -389,7 +399,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          TARGET_VERSION: ${{ steps.version.outputs.display }}
+          TARGET_VERSION: ${{ needs.version.outputs.display }}
           INSTALLER_PATH: ${{ steps.asset.outputs.installer_path }}
           INSTALLER_SHA256: ${{ steps.asset.outputs.installer_sha256 }}
           CURRENT_SHA: ${{ github.sha }}
@@ -537,12 +547,12 @@ jobs:
 
   notify:
     name: Report a failed night
-    needs: [gate, tip, server, package]
+    needs: [gate, version, tip, server, package]
     # fail() covers the case where an earlier job was skipped because its dependency failed; the
     # explicit result checks cover a job that never started for another reason. A gate skip
     # (nothing to build) makes every downstream job "skipped", which is the channel working as
     # intended and files nothing.
-    if: ${{ failure() || cancelled() == false && (needs.tip.result == 'failure' || needs.server.result == 'failure' || needs.package.result == 'failure') }}
+    if: ${{ failure() || cancelled() == false && (needs.version.result == 'failure' || needs.tip.result == 'failure' || needs.server.result == 'failure' || needs.package.result == 'failure') }}
     runs-on: depot-ubuntu-24.04
     steps:
       - name: File or update the nightly failure issue
@@ -551,7 +561,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           RUN_SHA: ${{ github.sha }}
-          FAILED: ${{ needs.tip.result }}/${{ needs.server.result }}/${{ needs.package.result }}
+          FAILED: ${{ needs.version.result }}/${{ needs.tip.result }}/${{ needs.server.result }}/${{ needs.package.result }}
         run: |
           # One issue per outage, not one per night: consecutive failures become comments on the
           # issue that is already open. Nothing closes it automatically -- a single green night
@@ -559,7 +569,7 @@ jobs:
           # ignore it.
           set -euo pipefail
           existing=$(gh issue list --repo "$GH_REPO" --label nightly-failure --state open --limit 1 --json number --jq '.[0].number // empty')
-          entry="- $(date -u '+%Y-%m-%d %H:%M UTC') failed（tip/server/package: ${FAILED}）commit \`${RUN_SHA:0:12}\` — $RUN_URL"
+          entry="- $(date -u '+%Y-%m-%d %H:%M UTC') failed（version/tip/server/package: ${FAILED}）commit \`${RUN_SHA:0:12}\` — $RUN_URL"
           if [ -n "$existing" ]; then
             body=$(printf '又一次失败：\n\n%s\n\n' "$entry")
             gh issue comment "$existing" --repo "$GH_REPO" --body "$body"
@@ -573,7 +583,7 @@ jobs:
 
           - 运行：$RUN_URL
           - commit：\`$RUN_SHA\`
-          - 各 job 结果（tip/server/package）：\`$FAILED\`
+          - 各 job 结果（version/tip/server/package）：\`$FAILED\`
 
           ## 怎么排查
 
